@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Waste Sorting Game</title>
+  <style>
+    :root{
+      --bg:#0b1220; --card:#111a2e; --muted:#9fb0ca; --text:#e9f0fb; --accent:#58c172; --danger:#ff6b6b; --warning:#f7b500;
+      --bin-glass:#5bc0de; --bin-recycle:#5cb85c; --bin-compost:#8cc152; --bin-general:#a0a7b4;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Inter,Helvetica,Arial,sans-serif; background:linear-gradient(180deg,#09101e, #0e1830 30%, #0b1220); color:var(--text); min-height:100vh;}
+    header{padding:16px 20px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #1f2942; position:sticky; top:0; background:#0e1830cc; backdrop-filter:blur(6px); z-index:5}
+    header h1{margin:0; font-size:18px; letter-spacing:.5px}
+    header .controls{display:flex; gap:10px; align-items:center}
+    select, button{background:#162342; color:var(--text); border:1px solid #263355; padding:8px 10px; border-radius:10px; font-size:14px}
+    button{cursor:pointer}
+    button.primary{background:var(--accent); border-color:#3aa95a; color:#0b1220; font-weight:600}
+
+    .container{max-width:1100px; margin:0 auto; padding:20px}
+
+    .hud{display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px}
+    .card{background:var(--card); border:1px solid #1f2942; border-radius:16px; padding:12px 14px}
+    .stat{display:flex; flex-direction:column; gap:6px}
+    .stat .label{font-size:12px; color:var(--muted)}
+    .stat .value{font-size:22px; font-weight:700}
+
+    .game-area{display:grid; grid-template-columns: 1.2fr .8fr; gap:16px}
+    @media (max-width:900px){ .game-area{grid-template-columns:1fr;}}
+
+    .items-area{background:var(--card); border:1px solid #1f2942; border-radius:18px; padding:16px; min-height:240px}
+    .items-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px}
+
+    .item{background:#14203d; border:1px solid #243056; border-radius:14px; padding:10px; display:flex; flex-direction:column; gap:10px; user-select:none}
+    .item[draggable="true"]{cursor:grab}
+    .item.dragging{opacity:.6}
+    .item .name{font-weight:600}
+    .tags{display:flex; gap:6px; flex-wrap:wrap}
+    .tag{font-size:11px; padding:2px 6px; border-radius:999px; border:1px solid #2b3a66; color:var(--muted)}
+    .item .pick{align-self:flex-start; font-size:12px; padding:6px 8px; border-radius:8px; border:1px solid #2b3a66; background:#0f1a33}
+
+    .bins{display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:16px}
+    @media (max-width:900px){ .bins{grid-template-columns:repeat(2,1fr);} }
+
+    .bin{background:#121c35; border:1px dashed #2a3a67; border-radius:16px; padding:12px; min-height:130px; display:flex; flex-direction:column; gap:8px}
+    .bin h3{margin:0; font-size:16px}
+    .bin .hint{font-size:12px; color:var(--muted)}
+    .dropzone{flex:1; border-radius:12px; display:flex; align-items:center; justify-content:center; border:2px dashed transparent; transition:.2s}
+    .bin[data-type="glass"]{--bin:var(--bin-glass)}
+    .bin[data-type="recycling"]{--bin:var(--bin-recycle)}
+    .bin[data-type="compost"]{--bin:var(--bin-compost)}
+    .bin[data-type="general"]{--bin:var(--bin-general)}
+    .bin .title{display:flex; gap:8px; align-items:center}
+    .badge{background:var(--bin); color:#0b1220; font-weight:700; font-size:11px; padding:2px 8px; border-radius:999px}
+
+    .bin.hover .dropzone{border-color:var(--bin); box-shadow:0 0 0 4px color-mix(in srgb, var(--bin) 25%, transparent)}
+
+    .toast{position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#0f1b34; border:1px solid #25345f; border-radius:12px; padding:10px 14px; font-weight:600; display:none; z-index:20}
+    .toast.show{display:block; animation:fade .2s ease-in}
+    @keyframes fade{from{opacity:0; transform:translateX(-50%) translateY(6px)} to{opacity:1; transform:translateX(-50%) translateY(0)}}
+
+    .learn{background:var(--card); border:1px solid #1f2942; border-radius:16px; padding:12px}
+    details{background:#0f1b34; border:1px solid #243056; border-radius:12px; padding:10px 12px}
+    details summary{cursor:pointer; font-weight:600}
+    .explain{font-size:14px; color:var(--muted)}
+
+    .footer-note{margin-top:14px; font-size:12px; color:var(--muted)}
+    .pill{display:inline-block; padding:2px 8px; border-radius:999px; background:#0f1a33; border:1px solid #2a3a67; font-size:11px; color:var(--muted)}
+
+    .over{outline:2px solid var(--warning)}
+    .correct{outline:2px solid var(--accent)}
+    .wrong{outline:2px solid var(--danger)}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>♻️ Waste Sorting Game</h1>
+    <div class="controls" role="group" aria-label="Controls">
+      <label for="ruleset" class="pill" title="Rule set">Rules:</label>
+      <select id="ruleset" aria-label="Choose rule set">
+        <option value="default">Sample – General (4 bins)</option>
+        <option value="strict">Sample – Detailed (adds edge cases)</option>
+      </select>
+      <button id="newRound" class="primary" aria-label="Start new round">New round</button>
+      <button id="howTo">How to play</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <section class="hud">
+      <div class="card stat" aria-live="polite"><span class="label">Score</span><span id="score" class="value">0</span></div>
+      <div class="card stat"><span class="label">Streak</span><span id="streak" class="value">0</span></div>
+      <div class="card stat"><span class="label">Time</span><span id="time" class="value">60s</span></div>
+      <div class="card stat"><span class="label">Accuracy</span><span id="accuracy" class="value">0%</span></div>
+    </section>
+
+    <div class="game-area" aria-describedby="instructions">
+      <section class="items-area" aria-label="Items to sort">
+        <div id="instructions" class="footer-note">Select an item, then drop it on a bin. You can drag–and–drop or use keyboard: <span class="pill">Tab</span> to focus item → <span class="pill">Enter</span> to select → focus a bin → <span class="pill">Enter</span> to drop.</div>
+        <div id="items" class="items-grid" role="list"></div>
+      </section>
+
+      <aside class="learn" aria-label="Learning panel">
+        <details open>
+          <summary>Why is this correct?</summary>
+          <div id="learnText" class="explain">Pick an item to see guidance. Always check your local council rules for precise guidance.</div>
+        </details>
+        <div class="footer-note">Note: Guidance shown here is illustrative. Always verify with your local authority’s waste guidelines.</div>
+      </aside>
+    </div>
+
+    <section class="bins" aria-label="Bins">
+      <div class="bin" data-type="recycling" tabindex="0" aria-dropeffect="move">
+        <div class="title"><span class="badge">Recycling</span><h3>Dry Mixed Recycling</h3></div>
+        <div class="hint">Clean paper, cardboard, tins, plastic bottles</div>
+        <div class="dropzone" aria-label="Recycling drop area"></div>
+      </div>
+      <div class="bin" data-type="compost" tabindex="0" aria-dropeffect="move">
+        <div class="title"><span class="badge">Compost</span><h3>Food &amp; Garden</h3></div>
+        <div class="hint">Food scraps, tea bags, garden trimmings</div>
+        <div class="dropzone" aria-label="Compost drop area"></div>
+      </div>
+      <div class="bin" data-type="glass" tabindex="0" aria-dropeffect="move">
+        <div class="title"><span class="badge">Glass</span><h3>Glass Only</h3></div>
+        <div class="hint">Bottles &amp; jars (rinsed)</div>
+        <div class="dropzone" aria-label="Glass drop area"></div>
+      </div>
+      <div class="bin" data-type="general" tabindex="0" aria-dropeffect="move">
+        <div class="title"><span class="badge">General</span><h3>General Waste</h3></div>
+        <div class="hint">Nappies, broken ceramics, contaminated items</div>
+        <div class="dropzone" aria-label="General waste drop area"></div>
+      </div>
+    </section>
+
+    <div class="footer-note">Built as a single-file HTML game. No libraries. Keyboard and screen-reader friendly.
+      <br />
+      Customise items/rules inside the <code>DATA</code> section of the script.
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="modalHowTo">
+    <form method="dialog" style="background:#0f1b34; border:1px solid #243056; padding:16px; border-radius:12px; color:var(--text); max-width:600px">
+      <h2 style="margin-top:0">How to play</h2>
+      <ol>
+        <li>Click or press <strong>Enter</strong> on an item to select it.</li>
+        <li>Drag it onto a bin, or move focus to a bin and press <strong>Enter</strong>.</li>
+        <li>Correct drops increase your score and streak. Wrong drops reset your streak.</li>
+        <li>Beat the clock! A round lasts 60 seconds.</li>
+      </ol>
+      <p style="font-size:12px; color:var(--muted)">Guidance is illustrative. Always check your local council rules for specifics.</p>
+      <div style="display:flex; justify-content:flex-end; gap:8px"><button>Close</button></div>
+    </form>
+  </dialog>
+
+  <script>
+  // ======= DATA: Items and rule sets =======
+  const ALL_ITEMS = [
+    {name:"Plastic bottle", tags:["plastic","bottle"], correct:"recycling", explain:"Rinse and recycle with caps on in most dry mixed recycling systems."},
+    {name:"Aluminium can", tags:["metal","drink"], correct:"recycling", explain:"Empty and lightly rinsed cans are widely recyclable."},
+    {name:"Cardboard box", tags:["paper","box"], correct:"recycling", explain:"Flatten to save space; keep dry and clean."},
+    {name:"Newspaper", tags:["paper"], correct:"recycling", explain:"Clean paper goes in recycling; soiled paper belongs in compost or general waste depending on rules."},
+    {name:"Glass jar", tags:["glass","jar"], correct:"glass", explain:"Rinse and remove lids (lids usually go to recycling)."},
+    {name:"Wine bottle", tags:["glass","bottle"], correct:"glass", explain:"Rinse and place in glass bin; corks may be compostable if natural."},
+    {name:"Banana peel", tags:["food","organic"], correct:"compost", explain:"Food scraps belong in the organic/compost bin."},
+    {name:"Tea bag", tags:["food","tea"], correct:"compost", explain:"Most paper tea bags are compostable; check for plastic mesh varieties."},
+    {name:"Coffee grounds", tags:["food"], correct:"compost", explain:"Coffee grounds are excellent for compost."},
+    {name:"Pizza box (greasy)", tags:["paper","food"], correct:"compost", explain:"If heavily soiled with grease, compost rather than recycle."},
+    {name:"Crisp packet", tags:["plastic","film"], correct:"general", explain:"Metalised plastic film is typically not accepted in kerbside recycling."},
+    {name:"Plastic film / cling wrap", tags:["plastic","film"], correct:"general", explain:"Soft films are often not accepted kerbside; some stores offer collection points."},
+    {name:"Ceramic mug (broken)", tags:["ceramic"], correct:"general", explain:"Ceramics are contaminants in glass recycling; dispose in general waste."},
+    {name:"Nappy", tags:["hygiene"], correct:"general", explain:"Hygiene products are general waste."},
+    {name:"Paper towel (used)", tags:["paper","soiled"], correct:"compost", explain:"Soiled paper is better composted if permitted locally."},
+    {name:"Steel food tin", tags:["metal","food"], correct:"recycling", explain:"Empty and quickly rinse; labels are fine."},
+    {name:"Yoghurt pot (clean)", tags:["plastic","rigid"], correct:"recycling", explain:"Rigid clean plastics are often accepted; check local number markings."},
+    {name:"Milk carton (Tetra Pak)", tags:["carton","composite"], correct:"recycling", explain:"Cartons are widely recyclable where facilities exist; rinse and flatten."},
+    {name:"Egg shells", tags:["organic"], correct:"compost", explain:"Egg shells can go to compost."},
+    {name:"Mirror glass", tags:["glass"], correct:"general", explain:"Treated glass (mirrors, Pyrex) usually not accepted with container glass."},
+    {name:"Light bulb (LED)", tags:["bulb"], correct:"general", explain:"Household LEDs often require WEEE drop-off; for this game treat as general if no e-waste bin."},
+    {name:"Greasy foil (dirty)", tags:["metal","foil"], correct:"general", explain:"Food-soiled foil is contamination; clean foil can be recycled."},
+    {name:"Aluminium foil (clean)", tags:["metal","foil"], correct:"recycling", explain:"Scrunch into a ball the size of a fist and recycle if clean."},
+    {name:"Garden leaves", tags:["garden"], correct:"compost", explain:"Garden waste belongs in the organic bin."}
+  ];
+
+  const RULESETS = {
+    default: {
+      timer: 60,
+      bins: ["recycling","compost","glass","general"],
+      pool: ALL_ITEMS
+    },
+    strict: {
+      timer: 60,
+      bins: ["recycling","compost","glass","general"],
+      pool: ALL_ITEMS.concat([
+        {name:"Paper cup (lined)", tags:["paper","cup"], correct:"general", explain:"Most paper coffee cups are plastic-lined; unless your area accepts them, treat as general."},
+        {name:"Greasy takeaway box", tags:["card","food"], correct:"compost", explain:"If heavily soiled, compost rather than recycle."},
+        {name:"Plastic plant pot (rigid)", tags:["plastic"], correct:"recycling", explain:"Many schemes accept rigid pots if clean; check locally."}
+      ])
+    }
+  };
+
+  // ======= State =======
+  let state = { score:0, streak:0, correct:0, attempts:0, selected:null, timeLeft:60, timerId:null, rules:"default" };
+
+  // ======= Helpers =======
+  const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.from(document.querySelectorAll(sel));
+  const rand = arr => arr[Math.floor(Math.random()*arr.length)];
+  const toast = (msg, cls="") => { const t=$("#toast"); t.textContent=msg; t.className=`toast show ${cls}`; setTimeout(()=>t.className="toast", 900); };
+
+  function updateHUD(){
+    $("#score").textContent = state.score;
+    $("#streak").textContent = state.streak;
+    $("#time").textContent = state.timeLeft + "s";
+    const acc = state.attempts ? Math.round(100*state.correct/state.attempts) : 0;
+    $("#accuracy").textContent = acc + "%";
+  }
+
+  // ======= Game flow =======
+  function buildItems(){
+    const {pool} = RULESETS[state.rules];
+    const itemsEl = $("#items");
+    itemsEl.innerHTML = "";
+    const sample = [...pool].sort(()=>Math.random()-0.5).slice(0,12);
+    for(const it of sample){
+      const el = document.createElement("div");
+      el.className="item";
+      el.setAttribute("role","listitem");
+      el.setAttribute("tabindex","0");
+      el.setAttribute("draggable","true");
+      el.dataset.correct = it.correct;
+      el.dataset.explain = it.explain;
+      el.ariaLabel = `${it.name}. Press Enter to select and choose a bin.`;
+      el.innerHTML = `<div class="name">${it.name}</div>
+        <div class="tags">${it.tags.map(t=>`<span class="tag">${t}</span>`).join("")}</div>
+        <button class="pick" aria-label="Select ${it.name}">Select</button>`;
+
+      el.addEventListener("focus", ()=>{ $("#learnText").textContent = it.explain; });
+      el.querySelector(".pick").addEventListener("click", ()=> selectItem(el));
+
+      // DnD
+      el.addEventListener("dragstart", (e)=>{ el.classList.add("dragging"); state.selected = el; e.dataTransfer.setData("text/plain", it.name); e.dataTransfer.effectAllowed="move"; });
+      el.addEventListener("dragend", ()=>{ el.classList.remove("dragging"); setTimeout(()=>state.selected=null,0); });
+
+      // Keyboard select
+      el.addEventListener("keydown", (e)=>{ if(e.key==="Enter"){ selectItem(el); } });
+
+      itemsEl.appendChild(el);
+    }
+  }
+
+  function buildBins(){
+    const wanted = new Set(RULESETS[state.rules].bins);
+    $$(".bin").forEach(bin=>{
+      const type = bin.dataset.type;
+      bin.style.display = wanted.has(type) ? "" : "none";
+      const dz = bin.querySelector(".dropzone");
+
+      // Highlight on drag
+      ["dragenter","dragover"].forEach(evt=> bin.addEventListener(evt, (e)=>{
+        e.preventDefault(); if(!state.selected) return; bin.classList.add("hover"); dz.setAttribute("aria-label",`Drop to ${type}`);
+      }));
+      ["dragleave","drop"].forEach(evt=> bin.addEventListener(evt, ()=>{ bin.classList.remove("hover"); }));
+
+      bin.addEventListener("drop", (e)=>{ e.preventDefault(); if(state.selected) evaluateDrop(type); });
+
+      // Keyboard drop
+      bin.addEventListener("keydown", (e)=>{
+        if(e.key==="Enter" && state.selected){
+          evaluateDrop(type);
+        }
+      });
+
+      // Click drop if something selected
+      bin.addEventListener("click", ()=>{
+        if(state.selected){ evaluateDrop(type); }
+      });
+    });
+  }
+
+  function selectItem(el){
+    // Clear previous selection UI
+    $$(".item").forEach(i=>i.classList.remove("over"));
+    // Toggle selection
+    if(state.selected === el){ state.selected = null; el.classList.remove("over"); return; }
+    state.selected = el;
+    el.classList.add("over");
+    $("#learnText").textContent = el.dataset.explain || "—";
+    toast(`Selected: ${el.querySelector(".name").textContent}`);
+  }
+
+  function evaluateDrop(binType){
+    if(!state.selected) return;
+    const item = state.selected;
+    const correct = item.dataset.correct === binType;
+
+    state.attempts += 1;
+    if(correct){
+      state.correct += 1;
+      state.score += 10 + Math.min(state.streak*2, 10); // tiny streak bonus
+      state.streak += 1;
+      flash(item, "correct");
+      toast("Correct ✅");
+      // remove item
+      item.remove();
+      // if no items left, add more
+      if(!$("#items").children.length){
+        buildItems();
+      }
+    }else{
+      state.streak = 0;
+      flash(item, "wrong");
+      toast("Not quite ❌");
+      // gentle nudge: keep selected so user can try again
+      return;
+    }
+
+    state.selected = null;
+    updateHUD();
+  }
+
+  function flash(el, cls){
+    el.classList.add(cls);
+    setTimeout(()=> el.classList.remove(cls), 450);
+  }
+
+  function startTimer(){
+    clearInterval(state.timerId);
+    state.timeLeft = RULESETS[state.rules].timer;
+    updateHUD();
+    state.timerId = setInterval(()=>{
+      state.timeLeft -= 1;
+      if(state.timeLeft <= 0){
+        clearInterval(state.timerId);
+        state.timeLeft = 0;
+        updateHUD();
+        endRound();
+      }else{
+        updateHUD();
+      }
+    }, 1000);
+  }
+
+  function endRound(){
+    const acc = state.attempts ? Math.round(100*state.correct/state.attempts) : 0;
+    toast(`Time! Score: ${state.score} · Accuracy: ${acc}%`);
+    alert(`Round over!\n\nScore: ${state.score}\nAccuracy: ${acc}%\nStreak: ${state.streak}\n\nClick OK to start a new round.`);
+    newRound();
+  }
+
+  function newRound(){
+    state.score = 0;
+    state.streak = 0;
+    state.correct = 0;
+    state.attempts = 0;
+    state.selected = null;
+    $("#learnText").textContent = "Pick an item to see guidance. Always check your local council rules for precise guidance.";
+    buildBins();
+    buildItems();
+    startTimer();
+    updateHUD();
+  }
+
+  function setRuleset(val){
+    state.rules = val in RULESETS ? val : "default";
+    newRound();
+  }
+
+  // ======= Wire up controls =======
+  window.addEventListener("DOMContentLoaded", ()=>{
+    buildBins();
+    buildItems();
+    startTimer();
+    updateHUD();
+
+    $("#newRound").addEventListener("click", newRound);
+    $("#ruleset").addEventListener("change", (e)=> setRuleset(e.target.value));
+    $("#howTo").addEventListener("click", ()=> $("#modalHowTo").showModal());
+
+    // Allow Esc to close modal
+    $("#modalHowTo").addEventListener("cancel", (e)=> e.preventDefault());
+    $("#modalHowTo").addEventListener("click", (e)=>{
+      const dialog = e.currentTarget;
+      const rect = dialog.getBoundingClientRect();
+      if(e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom){
+        dialog.close();
+      }
+    });
+  });
+  </script>
+</body>
+</html>
